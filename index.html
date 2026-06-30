@@ -100,12 +100,6 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
 .modal-btn{height:46px;border-radius:12px;border:none;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;}
 .modal-btn.cancel{background:var(--bg);color:var(--t2);}
 .modal-btn.save{background:var(--acc);color:#fff;}
-.notif{position:fixed;top:12px;left:50%;transform:translateX(-50%) translateY(-60px);background:var(--sur);border:1px solid var(--bd);border-radius:14px;padding:12px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);z-index:300;transition:transform .3s ease;min-width:240px;max-width:90%;}
-.notif.on{transform:translateX(-50%) translateY(0);}
-.notif-ico{font-size:20px;flex-shrink:0;}
-.notif-body{flex:1;}
-.notif-title{font-size:12px;font-weight:700;margin-bottom:2px;}
-.notif-msg{font-size:12px;color:var(--t2);}
 </style>
 </head>
 <body>
@@ -162,6 +156,13 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
       </div>
     </div>
     <div class="pg" id="pg-chart">
+      <div class="hd" style="padding:14px 16px;">
+        <div class="hd-month" style="justify-content:center;">
+          <button class="hd-btn" id="pm2">&#8249;</button>
+          <div class="hd-label" id="ml2"></div>
+          <button class="hd-btn" id="nm2">&#8250;</button>
+        </div>
+      </div>
       <div class="chart-wrap">
         <div class="csec">
           <div class="ctitle">支出カテゴリ内訳</div>
@@ -183,6 +184,7 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
           <div class="set-head">名前の設定</div>
           <div class="set-row"><div class="set-label">担当者1</div><input class="set-input" id="name1" placeholder="夫"></div>
           <div class="set-row"><div class="set-label">担当者2</div><input class="set-input" id="name2" placeholder="妻"></div>
+          <div class="set-row"><div class="set-label">担当者3</div><input class="set-input" id="name3" placeholder="子"></div>
         </div>
         <div class="set-sec">
           <div class="set-head">収入カテゴリ</div>
@@ -242,13 +244,6 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
     </div>
   </div>
 </div>
-<div class="notif" id="notif">
-  <div class="notif-ico" id="notif-ico">🔔</div>
-  <div class="notif-body">
-    <div class="notif-title" id="notif-title"></div>
-    <div class="notif-msg" id="notif-msg"></div>
-  </div>
-</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
@@ -259,29 +254,26 @@ const db=getFirestore(fbapp);
 let cy=new Date().getFullYear(),cm=new Date().getMonth();
 let iP,eP,curTab='home';
 let records=[],pieInst=null,barInst=null,unsubscribe=null;
-let settings={name1:'夫',name2:'妻',incCats:['給与','ボーナス','副収入','その他'],expCats:['食費','家賃','光熱費','交通費','日用品','外食','医療費','娯楽','被服費','その他']};
+let settings={name1:'夫',name2:'妻',name3:'子',incCats:['給与','ボーナス','副収入','その他'],expCats:['食費','家賃','光熱費','交通費','日用品','外食','医療費','娯楽','被服費','その他']};
 const CI={食費:'🍚',家賃:'🏠',光熱費:'💡',交通費:'🚃',日用品:'🧴',外食:'🍜',医療費:'💊',娯楽:'🎮',被服費:'👕',その他:'📦',給与:'💰',ボーナス:'🎁',副収入:'📈'};
 const CC={食費:'#c94a1a',家賃:'#2d4a8a',光熱費:'#b87a00',交通費:'#5a3a8a',日用品:'#3a6a3a',外食:'#8a3a1a',医療費:'#aa3355',娯楽:'#1a8a5a',被服費:'#2a7a3a',その他:'#888'};
 const COLORS=['#c94a1a','#2d4a8a','#b87a00','#5a3a8a','#3a6a3a','#8a3a1a','#aa3355','#1a8a5a','#2a7a3a','#888','#4a7aaa','#aa6a2a','#6a4aaa'];
 function fmt(n){return'¥'+Math.round(n).toLocaleString();}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1800);}
-function names(){return[settings.name1||'担当1',settings.name2||'担当2','共通'];}
+function names(){return[settings.name1||'担当1',settings.name2||'担当2',settings.name3||'担当3','家'];}
 async function loadSettings(){try{const d=await getDoc(doc(db,'settings','main'));if(d.exists())settings={...settings,...d.data()};}catch(e){}iP=settings.name1||'夫';eP=settings.name1||'夫';}
 async function saveSettings(){try{await setDoc(doc(db,'settings','main'),settings);toast('設定を保存しました ✓');applySettings();}catch(e){toast('保存に失敗しました');}}
 function applySettings(){renderPills();renderSelects();if(curTab==='chart')renderChart();}
 function renderPills(){const ns=names();['inc-pills','exp-pills'].forEach(id=>{const el=document.getElementById(id);const type=id==='inc-pills'?'inc':'exp';const cur=type==='inc'?iP:eP;el.innerHTML=ns.map(n=>`<button class="pill${n===cur?' on':''}" data-p="${n}">${n}</button>`).join('');el.querySelectorAll('.pill').forEach(b=>{b.addEventListener('click',()=>{el.querySelectorAll('.pill').forEach(x=>x.classList.remove('on'));b.classList.add('on');if(type==='inc')iP=b.dataset.p;else eP=b.dataset.p;});});});}
 function renderSelects(){document.getElementById('inc-cat').innerHTML=settings.incCats.map(c=>`<option>${c}</option>`).join('');document.getElementById('exp-cat').innerHTML=settings.expCats.map(c=>`<option>${c}</option>`).join('');}
-function renderSettingsPage(){document.getElementById('name1').value=settings.name1||'';document.getElementById('name2').value=settings.name2||'';renderCatList('inc-cat-list',settings.incCats,'inc');renderCatList('exp-cat-list',settings.expCats,'exp');}
+function renderSettingsPage(){document.getElementById('name1').value=settings.name1||'';document.getElementById('name2').value=settings.name2||'';document.getElementById('name3').value=settings.name3||'';renderCatList('inc-cat-list',settings.incCats,'inc');renderCatList('exp-cat-list',settings.expCats,'exp');}
 function renderCatList(elId,cats,type){document.getElementById(elId).innerHTML=cats.map((c,i)=>`<div class="cat-item"><span class="cat-name">${CI[c]||'📦'} ${c}</span><button class="cat-del" onclick="window.delCat('${type}',${i})">×</button></div>`).join('');}
 window.delCat=function(type,idx){if(type==='inc')settings.incCats.splice(idx,1);else settings.expCats.splice(idx,1);renderCatList(type==='inc'?'inc-cat-list':'exp-cat-list',type==='inc'?settings.incCats:settings.expCats,type);};
 document.getElementById('inc-cat-add').addEventListener('click',()=>{const v=document.getElementById('inc-cat-new').value.trim();if(!v){toast('カテゴリ名を入力してください');return;}settings.incCats.push(v);document.getElementById('inc-cat-new').value='';renderCatList('inc-cat-list',settings.incCats,'inc');});
 document.getElementById('exp-cat-add').addEventListener('click',()=>{const v=document.getElementById('exp-cat-new').value.trim();if(!v){toast('カテゴリ名を入力してください');return;}settings.expCats.push(v);document.getElementById('exp-cat-new').value='';renderCatList('exp-cat-list',settings.expCats,'exp');});
-document.getElementById('save-settings').addEventListener('click',()=>{settings.name1=document.getElementById('name1').value.trim()||'夫';settings.name2=document.getElementById('name2').value.trim()||'妻';saveSettings();});
-let prevIds=null;
-function subscribe(){if(unsubscribe)unsubscribe();const q=query(collection(db,'records'),where('year','==',cy),where('month','==',cm));unsubscribe=onSnapshot(q,snap=>{const newRecs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.createdAt-a.createdAt);if(prevIds!==null){const newItems=newRecs.filter(r=>!prevIds.has(r.id));newItems.forEach(r=>{const s=r.type==='inc'?'収入':'支出';showNotif(r.person+'が'+s+'を追加',r.cat+' '+fmt(r.amount));});}prevIds=new Set(newRecs.map(r=>r.id));records=newRecs;document.getElementById('sync-label').textContent='✓ 同期済み';renderAll();},()=>{document.getElementById('sync-label').textContent='オフライン';});}
-let notifTimer=null;
-function showNotif(title,msg){const el=document.getElementById('notif');document.getElementById('notif-title').textContent=title;document.getElementById('notif-msg').textContent=msg;el.classList.add('on');if(notifTimer)clearTimeout(notifTimer);notifTimer=setTimeout(()=>el.classList.remove('on'),3500);}
-function setLabel(){document.getElementById('ml').textContent=cy+'年'+(cm+1)+'月';}
+document.getElementById('save-settings').addEventListener('click',()=>{settings.name1=document.getElementById('name1').value.trim()||'夫';settings.name2=document.getElementById('name2').value.trim()||'妻';settings.name3=document.getElementById('name3').value.trim()||'子';saveSettings();});
+function subscribe(){if(unsubscribe)unsubscribe();const q=query(collection(db,'records'),where('year','==',cy),where('month','==',cm));unsubscribe=onSnapshot(q,snap=>{const newRecs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.createdAt-a.createdAt);records=newRecs;document.getElementById('sync-label').textContent='✓ 同期済み';renderAll();},()=>{document.getElementById('sync-label').textContent='オフライン';});}
+function setLabel(){const t=cy+'年'+(cm+1)+'月';document.getElementById('ml').textContent=t;const ml2=document.getElementById('ml2');if(ml2)ml2.textContent=t;}
 function renderSum(){const inc=records.filter(r=>r.type==='inc').reduce((s,r)=>s+r.amount,0);const exp=records.filter(r=>r.type==='exp').reduce((s,r)=>s+r.amount,0);const bal=inc-exp;document.getElementById('h-inc').textContent=fmt(inc);document.getElementById('h-exp').textContent=fmt(exp);const be=document.getElementById('h-bal');be.textContent=fmt(bal);be.style.color=bal>=0?'#a8f0d0':'#ffb5a0';}
 function hiHtml(r,withDel){const s=r.type==='inc'?'+':'-';const cl=r.type==='inc'?'var(--inc)':'var(--exp)';const bg=r.type==='inc'?'background:#e8f5ee':'background:#fdf0eb';const del=withDel?`<button class="xbtn" onclick="event.stopPropagation();window.delR('${r.id}')">×</button>`:'';return `<div class="hi" onclick="window.editR('${r.id}')" style="cursor:pointer;"><div class="hico" style="${bg}">${CI[r.cat]||'📦'}</div><div class="hbody"><div class="hcat">${r.cat}</div><div class="hmeta">${r.note||'　'}</div></div><div style="text-align:right;"><div class="hamt" style="color:${cl}">${s}${fmt(r.amount)}</div><div class="hper">${r.person}</div></div>${del}</div>`;}
 function renderRecent(){const el=document.getElementById('recent-list');if(!records.length){el.innerHTML='<div class="empty">記録がありません</div>';return;}el.innerHTML=records.map(r=>hiHtml(r,true)).join('');}
@@ -298,6 +290,8 @@ document.getElementById('modal-save').addEventListener('click',async()=>{if(!edi
 document.querySelectorAll('.ni').forEach(n=>{n.addEventListener('click',()=>{document.querySelectorAll('.ni').forEach(x=>x.classList.remove('on'));document.querySelectorAll('.pg').forEach(x=>x.classList.remove('on'));n.classList.add('on');curTab=n.dataset.page;document.getElementById('pg-'+n.dataset.page).classList.add('on');document.getElementById('main').scrollTop=0;if(curTab==='chart')renderChart();if(curTab==='hist')renderHist();if(curTab==='set')renderSettingsPage();});});
 document.getElementById('pm').addEventListener('click',()=>{cm--;if(cm<0){cm=11;cy--;}subscribe();});
 document.getElementById('nm').addEventListener('click',()=>{cm++;if(cm>11){cm=0;cy++;}subscribe();});
+document.getElementById('pm2').addEventListener('click',()=>{cm--;if(cm<0){cm=11;cy--;}subscribe();});
+document.getElementById('nm2').addEventListener('click',()=>{cm++;if(cm>11){cm=0;cy++;}subscribe();});
 document.getElementById('btn-inc').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('inc-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'inc',amount:a,cat:document.getElementById('inc-cat').value,person:iP,note:document.getElementById('inc-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('inc-amt').value='';document.getElementById('inc-note').value='';toast('収入を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
 document.getElementById('btn-exp').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('exp-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'exp',amount:a,cat:document.getElementById('exp-cat').value,person:eP,note:document.getElementById('exp-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('exp-amt').value='';document.getElementById('exp-note').value='';toast('支出を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
 loadSettings().then(()=>{applySettings();subscribe();setTimeout(()=>{document.getElementById('loading').style.display='none';document.getElementById('app').style.display='flex';},800);});
