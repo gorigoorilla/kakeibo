@@ -15,6 +15,9 @@ html,body{height:100%;overflow:hidden;background:var(--bg);}
 body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:var(--t1);}
 #app{display:flex;flex-direction:column;height:100dvh;max-width:480px;margin:0 auto;background:var(--sur);position:relative;box-shadow:0 0 40px rgba(0,0,0,0.08);}
 #main{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--bg);}
+#person-bar{display:flex;gap:6px;padding:10px 12px;background:#1a2744;flex-shrink:0;}
+.pbtn{flex:1;padding:10px 0;border-radius:10px;border:none;background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;transition:all .15s;}
+.pbtn.on{background:#fff;color:var(--acc);}
 #nav{height:calc(var(--nav-h) + var(--safe));padding-bottom:var(--safe);padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));background:var(--sur);border-top:2px solid var(--bd);display:flex;position:sticky;bottom:0;z-index:10;}
 .ni{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;color:var(--t3);padding:10px 0 6px;}
 .ni.on{color:var(--acc);}
@@ -109,6 +112,7 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
   <div class="lsub">読み込み中...</div>
 </div>
 <div id="app" style="display:none;">
+  <div id="person-bar"></div>
   <div id="main">
     <div class="pg on" id="pg-home">
       <div class="hd">
@@ -135,7 +139,6 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
       <div class="form-wrap">
         <div class="fsec">
           <div class="fhead">収入を追加</div>
-          <div class="pills" id="inc-pills"></div>
           <div class="fgrid">
             <div class="ff"><label>金額（円）</label><input type="number" id="inc-amt" placeholder="0" inputmode="numeric"></div>
             <div class="ff"><label>種別</label><select id="inc-cat"></select></div>
@@ -145,7 +148,6 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
         </div>
         <div class="fsec">
           <div class="fhead">支出を追加</div>
-          <div class="pills" id="exp-pills"></div>
           <div class="fgrid">
             <div class="ff"><label>金額（円）</label><input type="number" id="exp-amt" placeholder="0" inputmode="numeric"></div>
             <div class="ff"><label>カテゴリ</label><select id="exp-cat"></select></div>
@@ -170,7 +172,7 @@ body{font-family:-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:v
           <div class="cleg" id="pie-leg"></div>
         </div>
         <div class="csec">
-          <div class="ctitle">担当別 収支比較</div>
+          <div class="ctitle">今月の収支</div>
           <div class="ccanvas2"><canvas id="bar-chart"></canvas></div>
         </div>
       </div>
@@ -252,7 +254,8 @@ const firebaseConfig={apiKey:"AIzaSyBD1JjoH5bJ8mrWdAtEQMgcr4dx__zf_0M",authDomai
 const fbapp=initializeApp(firebaseConfig);
 const db=getFirestore(fbapp);
 let cy=new Date().getFullYear(),cm=new Date().getMonth();
-let iP,eP,curTab='home';
+let currentPerson=localStorage.getItem('kakeibo_person')||null;
+let curTab='home';
 let records=[],pieInst=null,barInst=null,unsubscribe=null;
 let settings={name1:'夫',name2:'妻',name3:'子',incCats:['給与','ボーナス','副収入','その他'],expCats:['食費','家賃','光熱費','交通費','日用品','外食','医療費','娯楽','被服費','その他']};
 const CI={食費:'🍚',家賃:'🏠',光熱費:'💡',交通費:'🚃',日用品:'🧴',外食:'🍜',医療費:'💊',娯楽:'🎮',被服費:'👕',その他:'📦',給与:'💰',ボーナス:'🎁',副収入:'📈'};
@@ -261,10 +264,24 @@ const COLORS=['#c94a1a','#2d4a8a','#b87a00','#5a3a8a','#3a6a3a','#8a3a1a','#aa33
 function fmt(n){return'¥'+Math.round(n).toLocaleString();}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1800);}
 function names(){return[settings.name1||'担当1',settings.name2||'担当2',settings.name3||'担当3','家'];}
-async function loadSettings(){try{const d=await getDoc(doc(db,'settings','main'));if(d.exists())settings={...settings,...d.data()};}catch(e){}iP=settings.name1||'夫';eP=settings.name1||'夫';}
+async function loadSettings(){try{const d=await getDoc(doc(db,'settings','main'));if(d.exists())settings={...settings,...d.data()};}catch(e){}}
 async function saveSettings(){try{await setDoc(doc(db,'settings','main'),settings);toast('設定を保存しました ✓');applySettings();}catch(e){toast('保存に失敗しました');}}
-function applySettings(){renderPills();renderSelects();if(curTab==='chart')renderChart();}
-function renderPills(){const ns=names();['inc-pills','exp-pills'].forEach(id=>{const el=document.getElementById(id);const type=id==='inc-pills'?'inc':'exp';const cur=type==='inc'?iP:eP;el.innerHTML=ns.map(n=>`<button class="pill${n===cur?' on':''}" data-p="${n}">${n}</button>`).join('');el.querySelectorAll('.pill').forEach(b=>{b.addEventListener('click',()=>{el.querySelectorAll('.pill').forEach(x=>x.classList.remove('on'));b.classList.add('on');if(type==='inc')iP=b.dataset.p;else eP=b.dataset.p;});});});}
+function renderPersonBar(){
+  const ns=names();
+  if(!currentPerson||!ns.includes(currentPerson)){currentPerson=ns[0];localStorage.setItem('kakeibo_person',currentPerson);}
+  const bar=document.getElementById('person-bar');
+  bar.innerHTML=ns.map(n=>`<button class="pbtn${n===currentPerson?' on':''}" data-p="${n}">${n}</button>`).join('');
+  bar.querySelectorAll('.pbtn').forEach(b=>{
+    b.addEventListener('click',()=>{
+      currentPerson=b.dataset.p;
+      localStorage.setItem('kakeibo_person',currentPerson);
+      renderPersonBar();
+      renderAll();
+    });
+  });
+}
+function applySettings(){renderPersonBar();renderSelects();if(curTab==='chart')renderChart();}
+
 function renderSelects(){document.getElementById('inc-cat').innerHTML=settings.incCats.map(c=>`<option>${c}</option>`).join('');document.getElementById('exp-cat').innerHTML=settings.expCats.map(c=>`<option>${c}</option>`).join('');}
 function renderSettingsPage(){document.getElementById('name1').value=settings.name1||'';document.getElementById('name2').value=settings.name2||'';document.getElementById('name3').value=settings.name3||'';renderCatList('inc-cat-list',settings.incCats,'inc');renderCatList('exp-cat-list',settings.expCats,'exp');}
 function renderCatList(elId,cats,type){document.getElementById(elId).innerHTML=cats.map((c,i)=>`<div class="cat-item"><span class="cat-name">${CI[c]||'📦'} ${c}</span><button class="cat-del" onclick="window.delCat('${type}',${i})">×</button></div>`).join('');}
@@ -274,11 +291,12 @@ document.getElementById('exp-cat-add').addEventListener('click',()=>{const v=doc
 document.getElementById('save-settings').addEventListener('click',()=>{settings.name1=document.getElementById('name1').value.trim()||'夫';settings.name2=document.getElementById('name2').value.trim()||'妻';settings.name3=document.getElementById('name3').value.trim()||'子';saveSettings();});
 function subscribe(){if(unsubscribe)unsubscribe();const q=query(collection(db,'records'),where('year','==',cy),where('month','==',cm));unsubscribe=onSnapshot(q,snap=>{const newRecs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.createdAt-a.createdAt);records=newRecs;document.getElementById('sync-label').textContent='✓ 同期済み';renderAll();},()=>{document.getElementById('sync-label').textContent='オフライン';});}
 function setLabel(){const t=cy+'年'+(cm+1)+'月';document.getElementById('ml').textContent=t;const ml2=document.getElementById('ml2');if(ml2)ml2.textContent=t;}
-function renderSum(){const inc=records.filter(r=>r.type==='inc').reduce((s,r)=>s+r.amount,0);const exp=records.filter(r=>r.type==='exp').reduce((s,r)=>s+r.amount,0);const bal=inc-exp;document.getElementById('h-inc').textContent=fmt(inc);document.getElementById('h-exp').textContent=fmt(exp);const be=document.getElementById('h-bal');be.textContent=fmt(bal);be.style.color=bal>=0?'#a8f0d0':'#ffb5a0';}
+function myRecords(){return records.filter(r=>r.person===currentPerson);}
+function renderSum(){const mr=myRecords();const inc=mr.filter(r=>r.type==='inc').reduce((s,r)=>s+r.amount,0);const exp=mr.filter(r=>r.type==='exp').reduce((s,r)=>s+r.amount,0);const bal=inc-exp;document.getElementById('h-inc').textContent=fmt(inc);document.getElementById('h-exp').textContent=fmt(exp);const be=document.getElementById('h-bal');be.textContent=fmt(bal);be.style.color=bal>=0?'#a8f0d0':'#ffb5a0';}
 function hiHtml(r,withDel){const s=r.type==='inc'?'+':'-';const cl=r.type==='inc'?'var(--inc)':'var(--exp)';const bg=r.type==='inc'?'background:#e8f5ee':'background:#fdf0eb';const del=withDel?`<button class="xbtn" onclick="event.stopPropagation();window.delR('${r.id}')">×</button>`:'';return `<div class="hi" onclick="window.editR('${r.id}')" style="cursor:pointer;"><div class="hico" style="${bg}">${CI[r.cat]||'📦'}</div><div class="hbody"><div class="hcat">${r.cat}</div><div class="hmeta">${r.note||'　'}</div></div><div style="text-align:right;"><div class="hamt" style="color:${cl}">${s}${fmt(r.amount)}</div><div class="hper">${r.person}</div></div>${del}</div>`;}
-function renderRecent(){const el=document.getElementById('recent-list');if(!records.length){el.innerHTML='<div class="empty">記録がありません</div>';return;}el.innerHTML=records.map(r=>hiHtml(r,true)).join('');}
-function renderHist(){const el=document.getElementById('hist-list');if(!records.length){el.innerHTML='<div class="empty">記録がありません</div>';return;}el.innerHTML=records.map(r=>hiHtml(r,true)).join('');}
-function renderChart(){if(pieInst){pieInst.destroy();pieInst=null;}if(barInst){barInst.destroy();barInst=null;}const er=records.filter(r=>r.type==='exp'),cm2={};er.forEach(r=>{cm2[r.cat]=(cm2[r.cat]||0)+r.amount;});const cats=Object.keys(cm2),vals=cats.map(c=>cm2[c]),cols=cats.map((c,i)=>CC[c]||COLORS[i%COLORS.length]);const leg=document.getElementById('pie-leg');if(!cats.length){leg.innerHTML='<span style="color:#999">支出データなし</span>';}else{const tot=vals.reduce((s,v)=>s+v,0);leg.innerHTML=cats.map((c,i)=>`<span><span class="dot" style="background:${cols[i]}"></span>${c} ${Math.round(vals[i]/tot*100)}%</span>`).join('');pieInst=new Chart(document.getElementById('pie-chart'),{type:'doughnut',data:{labels:cats,datasets:[{data:vals,backgroundColor:cols,borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},cutout:'55%'}});}const ns=names(),im={},em={};ns.forEach(p=>{im[p]=0;em[p]=0;});records.filter(r=>r.type==='inc').forEach(r=>{if(im[r.person]!==undefined)im[r.person]+=r.amount;});records.filter(r=>r.type==='exp').forEach(r=>{if(em[r.person]!==undefined)em[r.person]+=r.amount;});barInst=new Chart(document.getElementById('bar-chart'),{type:'bar',data:{labels:ns,datasets:[{label:'収入',data:ns.map(p=>im[p]),backgroundColor:'#4ac090',borderRadius:6},{label:'支出',data:ns.map(p=>em[p]),backgroundColor:'#e07050',borderRadius:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'rgba(0,0,0,0.05)'},ticks:{callback:v=>'¥'+v.toLocaleString(),font:{size:10}}}}}});}
+function renderRecent(){const el=document.getElementById('recent-list');const mr=myRecords();if(!mr.length){el.innerHTML='<div class="empty">記録がありません</div>';return;}el.innerHTML=mr.map(r=>hiHtml(r,true)).join('');}
+function renderHist(){const el=document.getElementById('hist-list');const mr=myRecords();if(!mr.length){el.innerHTML='<div class="empty">記録がありません</div>';return;}el.innerHTML=mr.map(r=>hiHtml(r,true)).join('');}
+function renderChart(){if(pieInst){pieInst.destroy();pieInst=null;}if(barInst){barInst.destroy();barInst=null;}const mr=myRecords();const er=mr.filter(r=>r.type==='exp'),cm2={};er.forEach(r=>{cm2[r.cat]=(cm2[r.cat]||0)+r.amount;});const cats=Object.keys(cm2),vals=cats.map(c=>cm2[c]),cols=cats.map((c,i)=>CC[c]||COLORS[i%COLORS.length]);const leg=document.getElementById('pie-leg');if(!cats.length){leg.innerHTML='<span style="color:#999">支出データなし</span>';}else{const tot=vals.reduce((s,v)=>s+v,0);leg.innerHTML=cats.map((c,i)=>`<span><span class="dot" style="background:${cols[i]}"></span>${c} ${Math.round(vals[i]/tot*100)}%</span>`).join('');pieInst=new Chart(document.getElementById('pie-chart'),{type:'doughnut',data:{labels:cats,datasets:[{data:vals,backgroundColor:cols,borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},cutout:'55%'}});}const inc=mr.filter(r=>r.type==='inc').reduce((s,r)=>s+r.amount,0);const exp=mr.filter(r=>r.type==='exp').reduce((s,r)=>s+r.amount,0);barInst=new Chart(document.getElementById('bar-chart'),{type:'bar',data:{labels:['収入','支出'],datasets:[{data:[inc,exp],backgroundColor:['#4ac090','#e07050'],borderRadius:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'rgba(0,0,0,0.05)'},ticks:{callback:v=>'¥'+v.toLocaleString(),font:{size:10}}}}}});}
 function renderAll(){setLabel();renderSum();renderRecent();if(curTab==='hist')renderHist();if(curTab==='chart')renderChart();}
 window.delR=async function(id){try{await deleteDoc(doc(db,'records',id));toast('削除しました');}catch(e){toast('削除に失敗しました');}};
 let editingId=null;
@@ -292,8 +310,8 @@ document.getElementById('pm').addEventListener('click',()=>{cm--;if(cm<0){cm=11;
 document.getElementById('nm').addEventListener('click',()=>{cm++;if(cm>11){cm=0;cy++;}subscribe();});
 document.getElementById('pm2').addEventListener('click',()=>{cm--;if(cm<0){cm=11;cy--;}subscribe();});
 document.getElementById('nm2').addEventListener('click',()=>{cm++;if(cm>11){cm=0;cy++;}subscribe();});
-document.getElementById('btn-inc').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('inc-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'inc',amount:a,cat:document.getElementById('inc-cat').value,person:iP,note:document.getElementById('inc-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('inc-amt').value='';document.getElementById('inc-note').value='';toast('収入を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
-document.getElementById('btn-exp').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('exp-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'exp',amount:a,cat:document.getElementById('exp-cat').value,person:eP,note:document.getElementById('exp-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('exp-amt').value='';document.getElementById('exp-note').value='';toast('支出を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
+document.getElementById('btn-inc').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('inc-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'inc',amount:a,cat:document.getElementById('inc-cat').value,person:currentPerson,note:document.getElementById('inc-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('inc-amt').value='';document.getElementById('inc-note').value='';toast('収入を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
+document.getElementById('btn-exp').addEventListener('click',async()=>{const a=parseFloat(document.getElementById('exp-amt').value);if(!a||a<=0){toast('金額を入力してください');return;}try{await addDoc(collection(db,'records'),{type:'exp',amount:a,cat:document.getElementById('exp-cat').value,person:currentPerson,note:document.getElementById('exp-note').value.trim(),year:cy,month:cm,createdAt:Date.now()});document.getElementById('exp-amt').value='';document.getElementById('exp-note').value='';toast('支出を追加しました ✓');}catch(e){toast('追加に失敗しました');}});
 loadSettings().then(()=>{applySettings();subscribe();setTimeout(()=>{document.getElementById('loading').style.display='none';document.getElementById('app').style.display='flex';},800);});
 </script>
 </body>
